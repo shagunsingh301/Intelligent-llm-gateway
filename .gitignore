@@ -25,3 +25,8 @@ Thumbs.db
 
 # Logs
 *.log
+# Qdrant persistent database
+ai-engine/qdrant_data/
+
+# SQLite database
+ai-engine/gateway.db

@@ -28,15 +28,16 @@ app.add_middleware(
 embedding_model = SentenceTransformer("all-MiniLM-L6-v2")
 
 # Initialize Qdrant
-client = QdrantClient(":memory:")
+client = QdrantClient(path="./qdrant_data")
 
-client.create_collection(
-    collection_name="semantic_cache",
-    vectors_config=models.VectorParams(
-        size=384,
-        distance=models.Distance.COSINE
+if not client.collection_exists("semantic_cache"):
+    client.create_collection(
+        collection_name="semantic_cache",
+        vectors_config=VectorParams(
+            size=384,
+            distance=Distance.COSINE
+        )
     )
-)
 
 SIMILARITY_THRESHOLD = 0.80
 
@@ -95,6 +96,12 @@ def save_request_log(
 def home():
     return {
         "message": "Intelligent LLM Gateway is running!"
+    }
+@app.get("/health")
+def health_check():
+    return {
+        "status": "healthy",
+        "service": "Intelligent LLM Gateway"
     }
 
 
