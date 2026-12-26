@@ -4,6 +4,7 @@ from qdrant_client import QdrantClient, models
 from sentence_transformers import SentenceTransformer
 
 from app.database import SessionLocal
+from fastapi.middleware.cors import CORSMiddleware
 from app.models import RequestLog
 from app.llm_client import get_llm_response
 from app.model_router import select_model
@@ -14,6 +15,14 @@ import time
 
 
 app = FastAPI()
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://localhost:5173"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 # Initialize embedding model
 embedding_model = SentenceTransformer("all-MiniLM-L6-v2")
