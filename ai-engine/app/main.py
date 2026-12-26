@@ -289,3 +289,32 @@ def get_analytics():
 
     finally:
         db.close()
+
+@app.get("/requests")
+def get_recent_requests():
+    db = SessionLocal()
+
+    try:
+        logs = (
+            db.query(RequestLog)
+            .order_by(RequestLog.id.desc())
+            .limit(20)
+            .all()
+        )
+
+        return [
+            {
+                "id": log.id,
+                "query": log.query,
+                "model": log.model,
+                "cache_hit": log.cache_hit,
+                "input_tokens": log.input_tokens,
+                "output_tokens": log.output_tokens,
+                "latency_ms": log.latency_ms,
+                "estimated_cost": log.estimated_cost
+            }
+            for log in logs
+        ]
+
+    finally:
+        db.close()

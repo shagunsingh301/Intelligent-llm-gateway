@@ -1,36 +1,65 @@
 import { useEffect, useState } from "react";
 import "./App.css";
+
 import CacheChart from "./CacheChart";
+import ModelChart from "./ModelChart";
+import CostChart from "./CostChart";
+import RequestHistory from "./RequestHistory";
+import QueryPlayground from "./QueryPlayground";
 
 function App() {
   const [analytics, setAnalytics] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
-  async function fetchAnalytics() {
+  async function fetchAnalytics(showLoader = false) {
     try {
-      setLoading(true);
+      if (showLoader) {
+        setLoading(true);
+      }
+
       setError("");
 
-      const response = await fetch("http://127.0.0.1:8000/analytics");
+      const response = await fetch(
+        "http://127.0.0.1:8000/analytics"
+      );
 
       if (!response.ok) {
         throw new Error("Failed to fetch analytics");
       }
 
       const data = await response.json();
-      console.log("Analytics received:", data);
+
       setAnalytics(data);
 
     } catch (err) {
       setError(err.message);
     } finally {
-      setLoading(false);
+      if (showLoader) {
+        setLoading(false);
+      }
     }
   }
 
+  // Initial loading and automatic analytics updates
   useEffect(() => {
-    fetchAnalytics();
+    fetchAnalytics(true);
+
+    const handleUpdate = () => {
+      fetchAnalytics(false);
+    };
+
+    window.addEventListener(
+      "gateway-data-updated",
+      handleUpdate
+    );
+
+    return () => {
+      window.removeEventListener(
+        "gateway-data-updated",
+        handleUpdate
+      );
+    };
   }, []);
 
   if (loading) {
@@ -42,7 +71,9 @@ function App() {
       <div className="message">
         <h2>Unable to connect to backend</h2>
         <p>{error}</p>
-        <button onClick={fetchAnalytics}>Retry</button>
+        <button onClick={() => fetchAnalytics(true)}>
+          Retry
+        </button>
       </div>
     );
   }
@@ -83,10 +114,12 @@ function App() {
           <p>Semantic Caching & Cost-Aware Routing</p>
         </div>
 
-        <button onClick={fetchAnalytics}>
+        <button onClick={() => fetchAnalytics()}>
           Refresh Data
         </button>
       </header>
+
+      <QueryPlayground />
 
       <section className="stats-grid">
         {cards.map((card) => (
@@ -99,7 +132,14 @@ function App() {
 
       <section className="summary">
         <h2>Request Summary</h2>
+
+        <div className="charts-grid">
         <CacheChart analytics={analytics} />
+        <ModelChart analytics={analytics} />
+        <CostChart analytics={analytics} />
+        </div>
+
+        <RequestHistory />
 
         <p>
           Cache Misses: <strong>{analytics.cache_misses}</strong>
