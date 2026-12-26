@@ -240,6 +240,42 @@ def get_analytics():
             if total_requests > 0 else 0
         )
 
+                # Calculate model-wise statistics
+        model_stats = {}
+
+        for log in logs:
+            if log.model == "cache":
+                continue
+
+            if log.model not in model_stats:
+                model_stats[log.model] = {
+                    "requests": 0,
+                    "tokens": 0,
+                    "estimated_cost_usd": 0.0
+                }
+
+            model_stats[log.model]["requests"] += 1
+
+            model_stats[log.model]["tokens"] += (
+                log.input_tokens + log.output_tokens
+            )
+
+            model_stats[log.model]["estimated_cost_usd"] += (
+                log.estimated_cost
+            )
+
+        model_usage = [
+            {
+                "model": model,
+                "requests": stats["requests"],
+                "tokens": stats["tokens"],
+                "estimated_cost_usd": round(
+                    stats["estimated_cost_usd"], 10
+                )
+            }
+            for model, stats in model_stats.items()
+        ]
+
         return {
             "total_requests": total_requests,
             "cache_hits": cache_hits,
@@ -247,7 +283,8 @@ def get_analytics():
             "cache_hit_rate_percent": round(cache_hit_rate, 2),
             "total_tokens": total_tokens,
             "total_estimated_cost_usd": round(total_cost, 10),
-            "average_latency_ms": round(average_latency, 2)
+            "average_latency_ms": round(average_latency, 2),
+            "model_usage": model_usage
         }
 
     finally:

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import "./App.css";
+import CacheChart from "./CacheChart";
 
 function App() {
   const [analytics, setAnalytics] = useState(null);
@@ -18,6 +19,7 @@ function App() {
       }
 
       const data = await response.json();
+      console.log("Analytics received:", data);
       setAnalytics(data);
 
     } catch (err) {
@@ -97,6 +99,7 @@ function App() {
 
       <section className="summary">
         <h2>Request Summary</h2>
+        <CacheChart analytics={analytics} />
 
         <p>
           Cache Misses: <strong>{analytics.cache_misses}</strong>
