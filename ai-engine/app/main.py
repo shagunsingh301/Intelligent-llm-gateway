@@ -7,6 +7,7 @@ from app.database import SessionLocal
 from app.models import RequestLog
 from app.llm_client import get_llm_response
 from app.model_router import select_model
+from app.cost_calculator import calculate_cost
 
 import uuid
 import time
@@ -31,12 +32,10 @@ client.create_collection(
 SIMILARITY_THRESHOLD = 0.80
 
 
-# Request schema
 class QueryRequest(BaseModel):
     query: str = Field(min_length=3, max_length=500)
 
 
-# Response schema
 class QueryResponse(BaseModel):
     query: str
     answer: str
@@ -46,6 +45,7 @@ class QueryResponse(BaseModel):
     input_tokens: int
     output_tokens: int
     latency_ms: float
+    estimated_cost: float
 
 
 # Save request analytics in SQLite
@@ -55,7 +55,8 @@ def save_request_log(
     cache_hit,
     input_tokens,
     output_tokens,
-    latency_ms
+    latency_ms,
+    estimated_cost
 ):
     db = SessionLocal()
 
@@ -66,7 +67,8 @@ def save_request_log(
             cache_hit=cache_hit,
             input_tokens=input_tokens,
             output_tokens=output_tokens,
-            latency_ms=latency_ms
+            latency_ms=latency_ms,
+            estimated_cost=estimated_cost
         )
 
         db.add(log)
@@ -80,7 +82,6 @@ def save_request_log(
         db.close()
 
 
-# Home endpoint
 @app.get("/")
 def home():
     return {
@@ -88,7 +89,6 @@ def home():
     }
 
 
-# Main question endpoint
 @app.post("/ask", response_model=QueryResponse)
 def ask_question(request: QueryRequest):
 
@@ -111,14 +111,17 @@ def ask_question(request: QueryRequest):
 
         latency = (time.perf_counter() - start_time) * 1000
 
-        # Save cache-hit analytics
+        # No LLM API call, so API cost is zero
+        estimated_cost = 0.0
+
         save_request_log(
             query=request.query,
             model="cache",
             cache_hit=True,
             input_tokens=0,
             output_tokens=0,
-            latency_ms=latency
+            latency_ms=latency,
+            estimated_cost=estimated_cost
         )
 
         return {
@@ -129,7 +132,8 @@ def ask_question(request: QueryRequest):
             "cache_hit": True,
             "input_tokens": 0,
             "output_tokens": 0,
-            "latency_ms": round(latency, 2)
+            "latency_ms": round(latency, 2),
+            "estimated_cost": estimated_cost
         }
 
     # 4. Cache MISS: Select model
@@ -145,7 +149,14 @@ def ask_question(request: QueryRequest):
     input_tokens = llm_result["input_tokens"]
     output_tokens = llm_result["output_tokens"]
 
-    # 6. Store answer in Qdrant cache
+    # 6. Calculate estimated API cost
+    estimated_cost = calculate_cost(
+        selected_model,
+        input_tokens,
+        output_tokens
+    )
+
+    # 7. Store answer in Qdrant
     client.upsert(
         collection_name="semantic_cache",
         points=[
@@ -160,17 +171,18 @@ def ask_question(request: QueryRequest):
         ]
     )
 
-    # 7. Calculate total latency
+    # 8. Calculate latency
     latency = (time.perf_counter() - start_time) * 1000
 
-    # 8. Save cache-miss analytics
+    # 9. Save analytics in SQLite
     save_request_log(
         query=request.query,
         model=selected_model,
         cache_hit=False,
         input_tokens=input_tokens,
         output_tokens=output_tokens,
-        latency_ms=latency
+        latency_ms=latency,
+        estimated_cost=estimated_cost
     )
 
     return {
@@ -181,5 +193,53 @@ def ask_question(request: QueryRequest):
         "cache_hit": False,
         "input_tokens": input_tokens,
         "output_tokens": output_tokens,
-        "latency_ms": round(latency, 2)
+        "latency_ms": round(latency, 2),
+        "estimated_cost": estimated_cost
     }
+
+
+@app.get("/analytics")
+def get_analytics():
+
+    db = SessionLocal()
+
+    try:
+        logs = db.query(RequestLog).all()
+
+        total_requests = len(logs)
+
+        cache_hits = sum(1 for log in logs if log.cache_hit)
+
+        cache_misses = total_requests - cache_hits
+
+        total_tokens = sum(
+            log.input_tokens + log.output_tokens
+            for log in logs
+        )
+
+        total_cost = sum(
+            log.estimated_cost for log in logs
+        )
+
+        average_latency = (
+            sum(log.latency_ms for log in logs) / total_requests
+            if total_requests > 0 else 0
+        )
+
+        cache_hit_rate = (
+            (cache_hits / total_requests) * 100
+            if total_requests > 0 else 0
+        )
+
+        return {
+            "total_requests": total_requests,
+            "cache_hits": cache_hits,
+            "cache_misses": cache_misses,
+            "cache_hit_rate_percent": round(cache_hit_rate, 2),
+            "total_tokens": total_tokens,
+            "total_estimated_cost_usd": round(total_cost, 10),
+            "average_latency_ms": round(average_latency, 2)
+        }
+
+    finally:
+        db.close()
